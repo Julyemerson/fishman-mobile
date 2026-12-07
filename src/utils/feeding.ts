@@ -2,13 +2,15 @@ import type { IFeedingLog } from '@/types/feeder';
 import { isoToMinutes } from '@/utils/feedTime';
 
 /**
- * kg que saíram hoje: doses enviadas ao equipamento ou confirmadas por ele.
- * UNCONFIRMED fica de fora: o equipamento nunca respondeu, então não dá para
- * afirmar que a ração saiu.
+ * kg que saíram hoje: doses enviadas ao equipamento ou confirmadas por ele, e
+ * doses manuais (o produtor tratou à mão). UNCONFIRMED fica de fora: o
+ * equipamento nunca respondeu, então não dá para afirmar que a ração saiu.
  */
 export function sumDeliveredKg(logs: IFeedingLog[]): number {
   return logs
-    .filter((log) => log.status === 'CONFIRMED' || log.status === 'SUCCESS')
+    .filter(
+      (log) => log.status === 'CONFIRMED' || log.status === 'SUCCESS' || log.status === 'MANUAL'
+    )
     .reduce((total, log) => total + log.doseKg, 0);
 }
 
@@ -71,48 +73,87 @@ function scheduleOf(feeder: ScheduleFeeder) {
   return { start, stop, interval };
 }
 
+/** Horário da dose (slot) a que um minuto pertence — mesma conta do backend. */
+function slotOf(minutes: number, start: number, interval: number): number {
+  return start + Math.max(0, Math.floor((minutes - start) / interval)) * interval;
+}
+
+/**
+ * Primeiro minuto, a partir de `candidate`, que não cai num horário desligado.
+ * null = todos os horários restantes de hoje estão desligados.
+ */
+function skipDisabled(
+  candidate: number,
+  { start, stop, interval }: { start: number; stop: number; interval: number },
+  disabled: readonly number[]
+): number | null {
+  let minutes = candidate;
+  while (minutes < stop) {
+    const slot = slotOf(minutes, start, interval);
+    if (!disabled.includes(slot)) return minutes;
+    minutes = slot + interval;
+  }
+  return null;
+}
+
 /**
  * Quando sai a próxima ração, seguindo a regra do cron do backend (isDoseDue):
  * dentro da janela, a dose sai `interval` minutos depois da última; se a última
  * falhou ou ficou pendente (ou ainda não houve dose hoje), sai no próximo minuto.
  * UNCONFIRMED conta como dose dada: o backend não a repete e segue o intervalo.
+ * Horários desligados hoje (`disabled`, em minutos) são pulados.
  * Usa o relógio do aparelho, que está no mesmo fuso da fazenda.
  */
 export function getNextFeed(
   feeder: ScheduleFeeder,
   logsToday: IFeedingLog[] | undefined,
-  now = new Date()
+  now = new Date(),
+  disabled: readonly number[] = []
 ): NextFeed | null {
   const schedule = scheduleOf(feeder);
   if (!feeder.isActive || !schedule) return null;
   const { start, stop, interval } = schedule;
   const nowMin = minutesOfDayLocal(now);
 
-  if (nowMin < start) return { minutes: start, tomorrow: false };
-  if (nowMin >= stop) return { minutes: start, tomorrow: true };
+  // Amanhã todos os horários voltam a ficar ligados.
+  const tomorrow: NextFeed = { minutes: start, tomorrow: true };
+  const at = (candidate: number): NextFeed => {
+    const minutes = skipDisabled(candidate, schedule, disabled);
+    return minutes === null ? tomorrow : { minutes, tomorrow: false };
+  };
+
+  if (nowMin < start) return at(start);
+  if (nowMin >= stop) return tomorrow;
 
   const last = logsToday?.[0]; // a API devolve as mais recentes primeiro
   if (!last || last.status === 'FAILED' || last.status === 'PENDING') {
-    return { minutes: Math.min(nowMin + 1, stop - 1), tomorrow: false };
+    return at(Math.min(nowMin + 1, stop - 1));
   }
 
   const next = minutesOfDayLocal(new Date(last.triggeredAt)) + interval;
-  if (next >= stop) return { minutes: start, tomorrow: true };
-  return { minutes: Math.max(next, nowMin), tomorrow: false };
+  if (next >= stop) return tomorrow;
+  return at(Math.max(next, nowMin));
 }
 
-/** Quantas doses ainda faltam hoje (0 fora da janela ou desligado). */
+/**
+ * Quantas doses ainda faltam hoje (0 fora da janela ou desligado). Doses puladas
+ * ou manuais já registradas contam como feitas; horários desligados que ainda
+ * não chegaram (`disabled`) não contam como "faltam".
+ */
 export function getRemainingDoses(
   feeder: ScheduleFeeder,
   logsToday: IFeedingLog[] | undefined,
-  now = new Date()
+  now = new Date(),
+  disabled: readonly number[] = []
 ): number {
   const schedule = scheduleOf(feeder);
   if (!feeder.isActive || !schedule) return 0;
-  if (minutesOfDayLocal(now) >= schedule.stop) return 0;
+  const nowMin = minutesOfDayLocal(now);
+  if (nowMin >= schedule.stop) return 0;
   const planned = Math.floor((schedule.stop - schedule.start) / schedule.interval);
   const done = (logsToday ?? []).filter(
     (l) => l.status !== 'FAILED' && l.status !== 'CANCELLED'
   ).length;
-  return Math.max(0, planned - done);
+  const disabledAhead = disabled.filter((m) => m > nowMin).length;
+  return Math.max(0, planned - done - disabledAhead);
 }

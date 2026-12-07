@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState } from 'react';
-import { Image, KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AppText,
   Banner,
   BigButton,
+  Logo,
   SpeakButton,
   TextField,
   TextFieldHandle,
@@ -18,7 +19,6 @@ import { colors, spacing } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { openWhatsAppSupport } from '@/utils/support';
 
-const logo = require('@/assets/logo_pintinho.webp');
 const LAST_EMAIL_KEY = 'dr-pescados:last-email';
 
 const HELP_SPEECH =
@@ -99,12 +99,7 @@ export default function Login() {
           </View>
 
           <View style={styles.brand}>
-            <Image
-              source={logo}
-              style={styles.logo}
-              accessibilityRole="image"
-              accessibilityLabel="Logo DR Pescados"
-            />
+            <Logo style={styles.logo} size="large" accessibilityLabel="Logo DR Pescados" />
             <AppText variant="question" align="center" accessibilityRole="header">
               DR Pescados
             </AppText>

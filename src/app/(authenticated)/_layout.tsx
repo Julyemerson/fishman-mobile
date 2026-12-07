@@ -30,6 +30,7 @@ export default function ProtectedLayout() {
       <Stack.Screen name="inicio" />
       <Stack.Screen name="feederDetail" />
       <Stack.Screen name="configurar" />
+      <Stack.Screen name="horarios" />
     </Stack>
   );
 }

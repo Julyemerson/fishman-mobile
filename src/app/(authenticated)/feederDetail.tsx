@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
@@ -19,13 +19,15 @@ import {
   Screen,
   Skeleton,
   SpeakButton,
+  Tap,
 } from '@/components/ui';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import api from '@/services/api';
+import { disabledMinutes, getFeedSlots } from '@/services/feedSlots';
 import { selectIsAdmin, useAuthStore } from '@/store/auth.store';
 import { useFeederStore } from '@/store/feeder.store';
 import { colors, radius, spacing } from '@/theme';
-import { IFeeder } from '@/types/feeder';
+import { IFeedSlot, IFeeder } from '@/types/feeder';
 import { formatMinutes, isoToMinutes, validateFeedSchedule } from '@/utils/feedTime';
 import { getFeederToday, getNextFeed, getRemainingDoses, needsCalibration } from '@/utils/feeding';
 import { formatKg } from '@/utils/format';
@@ -55,6 +57,8 @@ export default function FeederDetail() {
   const { feeders, logsByFeeder, isLoading, isRefreshing, lastUpdated, loadFarm, patchFeeder } =
     useFeederStore();
   const [isToggling, setIsToggling] = useState(false);
+  // Horários desligados hoje (tela "Horários de hoje"). Sem eles, segue a regra normal.
+  const [slots, setSlots] = useState<IFeedSlot[] | undefined>(undefined);
 
   const feeder = feeders.find((f) => f.id === feederId);
   const logs = feeder ? logsByFeeder[feeder.id] : undefined;
@@ -69,7 +73,20 @@ export default function FeederDetail() {
     if (lastUpdated === null) load();
   }, [lastUpdated, load]);
 
-  useAutoRefresh(() => load({ silent: true }));
+  const loadSlots = useCallback(() => {
+    if (!feederId) return;
+    getFeedSlots(feederId)
+      .then(setSlots)
+      .catch(() => {}); // extra: sem os horários, "Próxima ração" segue a regra normal
+  }, [feederId]);
+
+  // Ao voltar da tela de horários, já mostra a próxima ração certa.
+  useFocusEffect(loadSlots);
+
+  useAutoRefresh(() => {
+    loadSlots();
+    return load({ silent: true });
+  });
 
   const back = { label: 'Início', onPress: () => router.back() };
 
@@ -95,8 +112,10 @@ export default function FeederDetail() {
   }
 
   const today = getFeederToday(feeder, logs);
-  const nextFeed = getNextFeed(feeder, logs);
-  const remaining = getRemainingDoses(feeder, logs);
+  const disabled = disabledMinutes(slots);
+  const offToday = (slots ?? []).filter((s) => s.mode !== 'ON' && !s.past).length;
+  const nextFeed = getNextFeed(feeder, logs, new Date(), disabled);
+  const remaining = getRemainingDoses(feeder, logs, new Date(), disabled);
   const calibrationMissing = needsCalibration(feeder);
   const configured = isConfigured(feeder);
   const start = isoToMinutes(feeder.startFeedTime);
@@ -114,6 +133,10 @@ export default function FeederDetail() {
       nextFeedTomorrow: nextFeed?.tomorrow,
       needsCalibration: calibrationMissing,
     });
+
+  function goToSlots() {
+    router.push({ pathname: '/horarios', params: { feederId: feeder!.id } });
+  }
 
   function goToConfig() {
     router.push({ pathname: '/configurar', params: { feederId: feeder!.id } });
@@ -178,6 +201,11 @@ export default function FeederDetail() {
               <SpeakButton text={speech} />
               <MoreMenu
                 items={[
+                  {
+                    label: 'Horários de hoje',
+                    icon: 'clock-edit-outline',
+                    onPress: goToSlots,
+                  },
                   {
                     label: 'Ajuda no WhatsApp',
                     icon: 'whatsapp',
@@ -318,9 +346,13 @@ export default function FeederDetail() {
           icon="clock-outline"
           label={
             start !== null && stop !== null
-              ? `${formatMinutes(start)} até ${formatMinutes(stop)}`
+              ? `${formatMinutes(start)} até ${formatMinutes(stop)}` +
+                (offToday > 0
+                  ? ` · ${offToday} ${offToday === 1 ? 'desligada' : 'desligadas'} hoje`
+                  : '')
               : 'Horário: falta configurar'
           }
+          onPress={start !== null && stop !== null ? goToSlots : undefined}
         />
         <ConfigChip
           icon="history"
@@ -337,14 +369,45 @@ export default function FeederDetail() {
   );
 }
 
-function ConfigChip({ icon, label }: { icon: IconName; label: string }) {
-  return (
-    <View style={styles.chip} accessible accessibilityLabel={label}>
+function ConfigChip({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  onPress?: () => void;
+}) {
+  const content = (
+    <>
       <Icon name={icon} size={20} color={colors.textSecondary} />
       <AppText variant="label" color={colors.textSecondary}>
         {label}
       </AppText>
-    </View>
+      {onPress && <Icon name="chevron-right" size={20} color={colors.textSecondary} />}
+    </>
+  );
+
+  if (!onPress) {
+    return (
+      <View style={styles.chip} accessible accessibilityLabel={label}>
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Tap
+      onPress={() => {
+        haptics.tap();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Abre os horários de hoje"
+      style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}>
+      {content}
+    </Tap>
   );
 }
 
@@ -397,5 +460,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  chipPressed: {
+    backgroundColor: colors.primarySoft,
   },
 });

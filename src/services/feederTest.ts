@@ -1,6 +1,5 @@
-import { isAxiosError } from 'axios';
-
 import api from '@/services/api';
+import { errorMessage } from '@/services/apiError';
 import { IFeedingLog } from '@/types/feeder';
 
 /** Quanto tempo o motor fica ligado no teste. */
@@ -28,17 +27,6 @@ interface RunOptions {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function errorMessage(error: unknown): string {
-  if (isAxiosError(error)) {
-    if (!error.response) return 'Sem conexão com o servidor.';
-    const message = error.response.data?.message;
-    if (typeof message === 'string') return message;
-    if (Array.isArray(message)) return message.join(' ');
-    return `Erro ${error.response.status} do servidor.`;
-  }
-  return 'Erro inesperado.';
-}
 
 /**
  * Teste ponta a ponta de um alimentador (só admin):
