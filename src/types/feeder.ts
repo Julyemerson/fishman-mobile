@@ -32,6 +32,8 @@ export interface IFeeder {
  * PENDING → SUCCESS (enviada, aguardando o equipamento) → CONFIRMED (o equipamento confirmou).
  * UNCONFIRMED: enviada e reenviada, mas o equipamento nunca respondeu — não se sabe se a
  * ração saiu. O backend não repete a dose (para não dar em dobro) e segue o horário normal.
+ * SKIPPED / MANUAL: horário desligado pelo produtor. O motor não liga; SKIPPED é dose pulada,
+ * MANUAL é dose que o produtor tratou à mão (conta no total do dia).
  */
 export type FeedingStatus =
   | 'PENDING'
@@ -39,7 +41,21 @@ export type FeedingStatus =
   | 'FAILED'
   | 'CONFIRMED'
   | 'CANCELLED'
-  | 'UNCONFIRMED';
+  | 'UNCONFIRMED'
+  | 'SKIPPED'
+  | 'MANUAL';
+
+/** ON = a dose sai; SKIP = pulada; MANUAL = o produtor trata à mão. */
+export type FeedSlotMode = 'ON' | 'SKIP' | 'MANUAL';
+
+/** Um horário de dose de hoje (GET /feeders/:id/slots). Vale só para hoje. */
+export interface IFeedSlot {
+  /** Minutos desde a meia-noite (ex.: 600 = 10:00). */
+  minuteOfDay: number;
+  mode: FeedSlotMode;
+  /** O horário já chegou: não dá mais para ligar/desligar. */
+  past: boolean;
+}
 
 export interface IFeedingLog {
   id: string;

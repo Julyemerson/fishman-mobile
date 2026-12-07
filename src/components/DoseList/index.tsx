@@ -46,6 +46,20 @@ const STATUS: Record<
     text: colors.onWarning,
     row: colors.warning,
   },
+  SKIPPED: {
+    label: 'Pulada',
+    icon: 'skip-next',
+    circle: colors.textMuted,
+    text: colors.textMuted,
+    row: colors.off,
+  },
+  MANUAL: {
+    label: 'À mão',
+    icon: 'hand-back-right',
+    circle: colors.warningBorder,
+    text: colors.onWarning,
+    row: colors.warning,
+  },
   CANCELLED: {
     label: 'Cancelada',
     icon: 'minus',

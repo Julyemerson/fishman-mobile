@@ -55,6 +55,17 @@ describe('sumDeliveredKg', () => {
   });
 });
 
+describe('sumDeliveredKg — doses manuais e puladas', () => {
+  it('dose manual conta no total; pulada não', () => {
+    const logs = [
+      makeLog('CONFIRMED', { doseKg: 1 }),
+      makeLog('MANUAL', { doseKg: 2 }),
+      makeLog('SKIPPED', { doseKg: 4 }),
+    ];
+    expect(sumDeliveredKg(logs)).toBe(3);
+  });
+});
+
 describe('getFeederToday', () => {
   const logs = [makeLog('SUCCESS', { doseKg: 2 }), makeLog('CONFIRMED', { doseKg: 3 })];
 
@@ -166,6 +177,43 @@ describe('getNextFeed', () => {
     expect(getNextFeed(feeder, logs, today(10, 15))).toEqual({ minutes: 660, tomorrow: false });
   });
 
+  it('pula o horário desligado e mostra o próximo ligado', () => {
+    const logs = [makeLog('CONFIRMED', { triggeredAt: today(10).toISOString() })];
+    expect(getNextFeed(feeder, logs, today(10, 15), [660])).toEqual({
+      minutes: 720,
+      tomorrow: false,
+    });
+  });
+
+  it('pula vários horários desligados seguidos', () => {
+    const logs = [makeLog('CONFIRMED', { triggeredAt: today(10).toISOString() })];
+    expect(getNextFeed(feeder, logs, today(10, 15), [660, 720, 780])).toEqual({
+      minutes: 840,
+      tomorrow: false,
+    });
+  });
+
+  it('antes da janela, pula o primeiro horário se estiver desligado', () => {
+    expect(getNextFeed(feeder, [], today(7), [480])).toEqual({ minutes: 540, tomorrow: false });
+  });
+
+  it('dose atrasada num horário desligado vai para o próximo horário', () => {
+    // 11:30 pertence ao horário das 11:00, que está desligado
+    const logs = [makeLog('CONFIRMED', { triggeredAt: today(10).toISOString() })];
+    expect(getNextFeed(feeder, logs, today(11, 30), [660])).toEqual({
+      minutes: 720,
+      tomorrow: false,
+    });
+  });
+
+  it('se todos os horários restantes estão desligados, fica para amanhã (tudo religa)', () => {
+    const logs = [makeLog('CONFIRMED', { triggeredAt: today(15).toISOString() })];
+    expect(getNextFeed(feeder, logs, today(15, 10), [960])).toEqual({
+      minutes: 480,
+      tomorrow: true,
+    });
+  });
+
   it('se a próxima passaria do fim da janela, fica para amanhã', () => {
     const logs = [makeLog('SUCCESS', { triggeredAt: today(16, 30).toISOString() })];
     expect(getNextFeed(feeder, logs, today(16, 40))).toEqual({ minutes: 480, tomorrow: true });
@@ -200,6 +248,16 @@ describe('getRemainingDoses', () => {
   it('desligado ou depois da janela, não falta nenhuma', () => {
     expect(getRemainingDoses({ ...feeder, isActive: false }, [], today(12))).toBe(0);
     expect(getRemainingDoses(feeder, [], today(17))).toBe(0);
+  });
+
+  it('dose pulada ou manual já registrada conta como feita', () => {
+    const logs = [makeLog('SKIPPED'), makeLog('MANUAL')];
+    expect(getRemainingDoses(feeder, logs, today(12))).toBe(7);
+  });
+
+  it('horários desligados que ainda não chegaram não contam como faltando', () => {
+    // 12:00: horários 13:00 e 15:00 desligados; 09:00 (já passou) não muda nada
+    expect(getRemainingDoses(feeder, [], today(12), [540, 780, 900])).toBe(7);
   });
 
   it('sem horário válido, não falta nenhuma', () => {
