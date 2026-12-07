@@ -1,14 +1,13 @@
 import { ReactNode } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from './AppText';
 import { Icon } from './Icon';
+import { Logo } from './Logo';
 import { Tap } from './Tap';
 
 import { colors, radius, spacing, touch } from '@/theme';
 import { haptics } from '@/utils/haptics';
-
-const logo = require('@/assets/logo_pintinho.webp');
 
 interface AppHeaderProps {
   title: string;
@@ -31,9 +30,7 @@ export function AppHeader({ title, back, showLogo, right, titleBelow }: AppHeade
         <View style={styles.stackedRow}>
           <View style={styles.side}>
             {back && <BackButton back={back} />}
-            {showLogo && (
-              <Image source={logo} style={styles.logo} accessibilityIgnoresInvertColors />
-            )}
+            {showLogo && <Logo style={styles.logo} />}
           </View>
           <View style={[styles.side, styles.sideRight]}>{right}</View>
         </View>
@@ -52,7 +49,7 @@ export function AppHeader({ title, back, showLogo, right, titleBelow }: AppHeade
     <View style={styles.header}>
       <View style={styles.side}>
         {back && <BackButton back={back} />}
-        {showLogo && <Image source={logo} style={styles.logo} accessibilityIgnoresInvertColors />}
+        {showLogo && <Logo style={styles.logo} />}
       </View>
 
       <AppText
